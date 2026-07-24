@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MolecularFlow — Account</title>
+<style>
+  :root { --brand: #29ABE2; --ink: #1a2b34; --muted: #6b7c86; --ok: #2E7D32; --err: #c62828; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center;
+    background: #f2f6f8; color: var(--ink);
+    font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+    padding: 24px;
+  }
+  .card {
+    width: 100%; max-width: 420px; background: #fff; border-radius: 16px;
+    box-shadow: 0 8px 30px rgba(0,0,0,.08); padding: 32px; text-align: center;
+  }
+  .logo { font-weight: 800; font-size: 20px; color: var(--brand); letter-spacing: .3px; }
+  h1 { font-size: 22px; margin: 18px 0 8px; }
+  p { color: var(--muted); line-height: 1.5; margin: 8px 0; }
+  .ok { color: var(--ok); font-weight: 700; font-size: 18px; }
+  .err { color: var(--err); font-weight: 600; }
+  input {
+    width: 100%; padding: 12px 14px; margin: 8px 0; font-size: 16px;
+    border: 1px solid #cdd8de; border-radius: 10px; outline: none;
+  }
+  input:focus { border-color: var(--brand); }
+  button {
+    width: 100%; padding: 12px 14px; margin-top: 12px; font-size: 16px; font-weight: 600;
+    color: #fff; background: var(--brand); border: 0; border-radius: 10px; cursor: pointer;
+  }
+  button:disabled { opacity: .6; cursor: default; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="logo">MolecularFlow</div>
+    <h1 id="title">Loading…</h1>
+    <div id="content"></div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+  // ============================================================
+  // CONFIG — paste each project's ANON / PUBLISHABLE key below.
+  // These keys are PUBLIC (the same ones shipped in the app), so it's safe to
+  // put them here. Get them at: Supabase → Project Settings → API → anon key.
+  // ============================================================
+  const PROJECTS = {
+    prod: {
+      url: 'https://pddrgbebjmkefrtgwuhi.supabase.co',
+      anonKey: 'sb_publishable_Rz6Pzvtxl784fs9tAQgJNQ_DYUTg9Ln',
+    },
+    test: {
+      url: 'https://mjwimlzrtdjhullokgyz.supabase.co',
+      anonKey: 'sb_publishable_phK6Svoe5mDfHqfXhFSDXA_qhaFDkzZ',
+    },
+  };
+  // ============================================================
+
+  const title = document.getElementById('title');
+  const content = document.getElementById('content');
+  const show = (html) => { content.innerHTML = html; };
+
+  // Pick the project: auto-detect from the host (when served from a project's
+  // Storage), or override with ?env=test.
+  const query = new URLSearchParams(location.search);
+  let env = 'prod';
+  if (location.hostname.includes('mjwimlzrtdjhullokgyz')) env = 'test';
+  if (query.get('env') === 'test') env = 'test';
+  if (query.get('env') === 'prod') env = 'prod';
+  const cfg = PROJECTS[env];
+
+  // Supabase drops the token in the URL hash (implicit flow) or as ?code= (PKCE);
+  // it also reports the link `type` and any error there.
+  const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
+  const linkType = hash.get('type') || query.get('type') || '';
+  const errorDesc = hash.get('error_description') || query.get('error_description');
+
+  function renderConfirmed() {
+    title.textContent = "You're all set";
+    show('<p class="ok">✓ Your email is confirmed.</p><p>Open MolecularFlow and sign in.</p>');
+  }
+  function renderNeutral() {
+    title.textContent = 'MolecularFlow';
+    show('<p>This page finishes account confirmations and password resets. Open a link from a MolecularFlow email to continue.</p>');
+  }
+  function renderError(msg) {
+    title.textContent = 'Link problem';
+    show('<p class="err">' + msg + '</p><p>The link may have expired — request a new one from the app.</p>');
+  }
+  function renderPasswordForm(isInvite) {
+    title.textContent = isInvite ? 'Set your password' : 'Reset your password';
+    show(
+      '<p>Choose a password for your MolecularFlow account.</p>' +
+      '<input id="pw" type="password" placeholder="New password (min 6)" autocomplete="new-password" />' +
+      '<input id="pw2" type="password" placeholder="Confirm password" autocomplete="new-password" />' +
+      '<div id="msg" class="err"></div>' +
+      '<button id="save">Save password</button>'
+    );
+    document.getElementById('save').onclick = savePassword;
+  }
+
+  let client;
+
+  async function savePassword() {
+    const pw = document.getElementById('pw').value;
+    const pw2 = document.getElementById('pw2').value;
+    const msg = document.getElementById('msg');
+    if (pw.length < 6) { msg.textContent = 'Use at least 6 characters.'; return; }
+    if (pw !== pw2) { msg.textContent = 'Passwords do not match.'; return; }
+    const btn = document.getElementById('save');
+    btn.disabled = true; btn.textContent = 'Saving…';
+    const { error } = await client.auth.updateUser({ password: pw });
+    if (error) {
+      msg.textContent = error.message;
+      btn.disabled = false; btn.textContent = 'Save password';
+      return;
+    }
+    title.textContent = 'Done';
+    show('<p class="ok">✓ Password updated.</p><p>Open MolecularFlow and sign in with your new password.</p>');
+  }
+
+  async function main() {
+    if (!cfg.anonKey || cfg.anonKey.indexOf('PASTE_') === 0) {
+      renderError('This page is not configured yet (missing the ' + env + ' anon key).');
+      return;
+    }
+    if (errorDesc) { renderError(decodeURIComponent(errorDesc.replace(/\+/g, ' '))); return; }
+
+    client = supabase.createClient(cfg.url, cfg.anonKey, {
+      auth: { detectSessionInUrl: true, persistSession: false },
+    });
+
+    // A recovery link fires this once the session is established from the URL.
+    client.auth.onAuthStateChange((event) => {
+      if (event === 'PASSWORD_RECOVERY') renderPasswordForm(false);
+    });
+
+    // Give the client a moment to process the URL, then decide what to show.
+    await new Promise((r) => setTimeout(r, 350));
+    let { data: { session } } = await client.auth.getSession();
+
+    // Fallback for implicit-flow hash tokens not auto-picked up.
+    if (!session && hash.get('access_token')) {
+      await client.auth.setSession({
+        access_token: hash.get('access_token'),
+        refresh_token: hash.get('refresh_token') || '',
+      });
+      session = (await client.auth.getSession()).data.session;
+    }
+
+    if (linkType === 'recovery') { renderPasswordForm(false); return; }
+    if (linkType === 'invite') { renderPasswordForm(true); return; }
+    if (linkType === 'signup' || linkType === 'email_change' || linkType === 'magiclink') {
+      renderConfirmed(); return;
+    }
+    if (session) { renderConfirmed(); return; }
+    renderNeutral();
+  }
+
+  main();
+  </script>
+</body>
+</html>
